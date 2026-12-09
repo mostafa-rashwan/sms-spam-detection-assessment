@@ -58,6 +58,3 @@ Over-long messages (> 1,000 chars) are rejected with `ValueError`.
 
 ## Attribution
 See `NOTICE.md`.
-
-## Course assessment (NLP practical)
-A separate NLP assessment module (preprocessing + bigram language model) lives in [`course_assessment/`](course_assessment/README.md); it does not affect the classifier.
