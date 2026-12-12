@@ -210,6 +210,10 @@ def main() -> None:
     m = run_training(cfg, train_df, test_df, manifest["checksum_sha256"])
     print(json.dumps({"selected_model": m["selected_model"], "threshold": m["threshold"],
                       "test": m["test"]}, indent=2))
+    t = m["test"]
+    print(f"\nTest accuracy: {t['accuracy']:.4f}\n\nConfusion matrix (rows = actual, columns = predicted)")
+    print(pd.DataFrame([[t["tn"], t["fp"]], [t["fn"], t["tp"]]],
+                       index=["ham", "spam"], columns=["ham", "spam"]).to_string())
 
 
 if __name__ == "__main__":

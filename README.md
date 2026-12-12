@@ -13,6 +13,7 @@ Downloaded at run time; not redistributed. See `NOTICE.md`.
 pip install -e ".[dev,app]"            # plus: pip install nltk  (baseline / stemming ablation only)
 python -m spamdetect.data              # download + checksum + split
 python -m spamdetect.train --config config.yaml
+python -m spamdetect.compare             # BOW vs TF-IDF: accuracy + confusion matrix
 python -m spamdetect.predict "Free prize! Call 09061701461 now"
 python -m spamdetect.predict --file messages.csv --model-dir models
 streamlit run app/streamlit_app.py
@@ -21,8 +22,8 @@ pytest && ruff check .
 
 ## Layout
 `src/spamdetect`: `data` (download/parse/dedup/split), `preprocessing` (the single `preprocess`),
-`features` (TF-IDF word+char FeatureUnion, optional meta features), `models` (candidates+grids),
-`train` (tuning, threshold, selection, one test evaluation), `evaluate`, `predict` (API+CLI+explain).
+`features` (BOW, TF-IDF word+char FeatureUnion, optional meta features), `models` (candidates+grids),
+`train` (tuning, threshold, selection, one test evaluation), `evaluate`, `compare` (BOW vs TF-IDF), `predict` (API+CLI+explain).
 `app/streamlit_app.py` is a thin client over `spamdetect.predict`.
 
 ## Methodology
@@ -49,6 +50,19 @@ Other candidates' pooled-OOF recall: MultinomialNB 0.946, ComplementNB 0.946, Lo
 The baseline's stop-word list is scikit-learn's (not NLTK's) to avoid corpus downloads. Test numbers rest on only 128 spam
 messages (3 misses), so expect roughly ±1–2 pp of noise. The baseline's OOF-derived threshold exceeded the cap on test (0.77 %),
 a reminder that the cap holds in expectation, not per sample.
+
+### BOW vs TF-IDF (`python -m spamdetect.compare`)
+Same words and word pairs, same split, default model settings and decision rule, test split (1,032 messages). This is a
+side comparison only: it does not affect which model is selected. The selected model's test accuracy is 0.9932.
+
+| Features | Model | Accuracy | TN | FP | FN | TP |
+|---|---|---|---|---|---|---|
+| BOW | Naive Bayes | 0.9903 | 902 | 2 | 8 | 120 |
+| BOW | Linear SVM | 0.9913 | 904 | 0 | 9 | 119 |
+| TF-IDF | Naive Bayes | 0.9612 | 904 | 0 | 40 | 88 |
+| TF-IDF | Linear SVM | 0.9913 | 900 | 4 | 5 | 123 |
+
+TF-IDF is not better everywhere: BOW wins with untuned Naive Bayes, and the two tie on accuracy with Linear SVM.
 
 ## Limitations
 Dataset is old (2011) and from a UK/Singapore context; spam class is small; near-duplicates (not exact) may remain across

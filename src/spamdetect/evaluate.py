@@ -31,7 +31,7 @@ def threshold_at_fpr(y: np.ndarray, scores: np.ndarray, max_fpr: float) -> tuple
 
 
 def compute_metrics(y: np.ndarray, scores: np.ndarray, threshold: float) -> dict[str, float]:
-    """Precision, recall, F1, PR-AUC, ROC-AUC, ham FPR and confusion counts at ``threshold``."""
+    """Accuracy, precision, recall, F1, PR-AUC, ROC-AUC, ham FPR and confusion counts at ``threshold``."""
     y = np.asarray(y)
     pred = np.asarray(scores) >= threshold
     tp = int((pred & (y == 1)).sum())
@@ -44,6 +44,7 @@ def compute_metrics(y: np.ndarray, scores: np.ndarray, threshold: float) -> dict
     both = len(np.unique(y)) == 2
     return {
         "threshold": float(threshold),
+        "accuracy": (tp + tn) / len(y) if len(y) else 0.0,
         "precision": precision,
         "recall": recall,
         "f1": f1,

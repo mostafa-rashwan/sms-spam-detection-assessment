@@ -33,6 +33,7 @@ meta = clf.metadata
 with st.sidebar:
     st.header("Model card")
     st.write(f"**Model:** {meta['model_name']}")
+    st.write(f"**Test accuracy:** {meta['test_metrics']['accuracy']:.3f}")
     st.write(f"**Test recall:** {meta['test_metrics']['recall']:.3f}")
     st.write(f"**Test ham FPR:** {meta['test_metrics']['ham_fpr']:.4f}")
     st.write(f"**Threshold:** {meta['threshold']:.3f}")
