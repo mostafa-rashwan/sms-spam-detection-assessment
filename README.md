@@ -26,6 +26,13 @@ pytest && ruff check .
 `train` (tuning, threshold, selection, one test evaluation), `evaluate`, `compare` (BOW vs TF-IDF), `predict` (API+CLI+explain).
 `app/streamlit_app.py` is a thin client over `spamdetect.predict`.
 
+### Feature extraction methods
+`features.py` has one function per method and a selector, `feature_extraction(method, cfg)`:
+`build_binary` (word present = 1, absent = 0), `build_count` (Bag of Words counts) and `build_tfidf`
+(word TF-IDF, with the existing char TF-IDF alongside). All use the same `preprocess`, n-grams and
+token pattern, and are fitted inside the `Pipeline` on training data only. The final pipeline uses
+`features.method` in `config.yaml` (`tfidf`, unchanged); set it to `binary` or `count` to experiment.
+
 ## Methodology
 - Parsed 5,574 rows (matches UCI; the "5,572" seen elsewhere comes from pandas quote handling, avoided with `QUOTE_NONE`).
   Whitespace-stripped exact duplicates (414) are dropped before splitting → 5,160 unique (642 spam / 4,518 ham). No label conflicts.

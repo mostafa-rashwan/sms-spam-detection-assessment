@@ -19,6 +19,7 @@ preprocess:
   stem: false
 
 features:
+  method: tfidf           # binary | count | tfidf  (feature_extraction in features.py)
   word_ngram: [1, 2]
   char_ngram: [2, 5]
   use_char: true
