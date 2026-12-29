@@ -47,8 +47,21 @@ def test_clean_label_conflict_raises():
         data.clean(df)
 
 
+def test_same_template_with_other_numbers_is_one_group():
+    texts = pd.Series(["You have won a prize, call 09061701461 now", "Lunch at the office?",
+                       "You have won a prize, call 08001234567 now!"])
+    a, b, c = data.near_duplicate_groups(texts, 0.8)
+    assert a == c != b
+
+
+def test_split_keeps_near_duplicates_on_one_side(split_frames):
+    tr, te = split_frames
+    assert set(tr["group"]).isdisjoint(te["group"])
+
+
 def test_split_stratified_and_reproducible(raw_df):
     df, _ = data.clean(raw_df)
+    df["group"] = data.near_duplicate_groups(df["text"], 0.8)
     a_tr, a_te = data.split(df, 0.25, 7)
     b_tr, b_te = data.split(df, 0.25, 7)
     assert a_te.index.equals(b_te.index)

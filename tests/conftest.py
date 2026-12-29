@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import copy
-
 import pandas as pd
 import pytest
+
+from spamdetect import data, train
 
 SPAM = [
     "WINNER!! You have won a £1000 prize. Call 09061701461 now to claim",
@@ -38,11 +38,11 @@ def raw_df() -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["label", "text"])
 
 
-@pytest.fixture()
-def tiny_cfg(tmp_path):
+def make_cfg(root) -> dict:
     return {
+        "near_duplicate_similarity": 0.8,
         "seed": 42, "test_size": 0.25, "cv_folds": 3, "max_ham_fpr": 0.05,
-        "paths": {k: str(tmp_path / k) for k in
+        "paths": {k: str(root / k) for k in
                   ["raw_dir", "processed_dir", "models_dir", "reports_dir"]},
         "dataset": {"url": "", "member": "SMSSpamCollection", "expected_rows": 0},
         "preprocess": {"remove_stopwords": False, "stem": False},
@@ -58,16 +58,20 @@ def tiny_cfg(tmp_path):
 
 
 @pytest.fixture()
-def cfg_copy(tiny_cfg):
-    return copy.deepcopy(tiny_cfg)
+def tiny_cfg(tmp_path):
+    return make_cfg(tmp_path)
 
 
-@pytest.fixture()
-def trained(tiny_cfg, raw_df):
-    from spamdetect import data, train
-
+@pytest.fixture(scope="session")
+def split_frames(raw_df):
     df, _ = data.clean(raw_df)
-    tr, te = data.split(df, tiny_cfg["test_size"], tiny_cfg["seed"])
-    metrics = train.run_training(tiny_cfg, tr.reset_index(drop=True), te.reset_index(drop=True),
-                                 "testsum")
-    return tiny_cfg, metrics, tr, te
+    df["group"] = data.near_duplicate_groups(df["text"], 0.8)
+    return data.split(df, 0.25, 42)
+
+
+@pytest.fixture(scope="session")
+def trained(split_frames, tmp_path_factory):
+    """One small trained model shared by all tests; tests must not change its files."""
+    cfg = make_cfg(tmp_path_factory.mktemp("trained"))
+    tr, te = split_frames
+    return cfg, train.run_training(cfg, tr, te, "testsum"), tr, te

@@ -1,29 +1,34 @@
 import json
-import time
 from pathlib import Path
 
-from spamdetect import data, train
+from spamdetect import train
+from spamdetect.evaluate import compute_metrics
+from spamdetect.predict import SpamClassifier
 
 
-def test_end_to_end_smoke(tiny_cfg, raw_df):
-    df, _ = data.clean(raw_df)
-    tr, te = data.split(df, tiny_cfg["test_size"], tiny_cfg["seed"])
-    t0 = time.time()
-    m = train.run_training(tiny_cfg, tr.reset_index(drop=True), te.reset_index(drop=True), "abc")
-    assert time.time() - t0 < 30
-    models, reports = Path(tiny_cfg["paths"]["models_dir"]), Path(tiny_cfg["paths"]["reports_dir"])
+def test_training_writes_model_metadata_and_reports(trained):
+    cfg, metrics, _, _ = trained
+    models, reports = Path(cfg["paths"]["models_dir"]), Path(cfg["paths"]["reports_dir"])
+    meta = json.loads((models / "metadata.json").read_text(encoding="utf-8"))
     assert (models / "spam_pipeline.joblib").exists()
-    meta = json.loads((models / "metadata.json").read_text())
-    assert meta["threshold"] == m["threshold"] and meta["data_checksum_sha256"] == "abc"
+    assert meta["threshold"] == metrics["threshold"] and meta["data_checksum_sha256"] == "testsum"
     assert (reports / "metrics.json").exists() and (reports / "errors.csv").exists()
-    assert m["cv"]["pooled"]["ham_fpr"] <= tiny_cfg["max_ham_fpr"]
-    assert 0 <= m["test"]["recall"] <= 1
 
 
-def test_deterministic(tiny_cfg, raw_df):
-    df, _ = data.clean(raw_df)
-    tr, te = data.split(df, tiny_cfg["test_size"], tiny_cfg["seed"])
-    a = train.run_training(tiny_cfg, tr.reset_index(drop=True), te.reset_index(drop=True))
-    b = train.run_training(tiny_cfg, tr.reset_index(drop=True), te.reset_index(drop=True))
-    assert round(a["test"]["recall"], 4) == round(b["test"]["recall"], 4)
-    assert round(a["threshold"], 4) == round(b["threshold"], 4)
+def test_threshold_comes_from_training_data_and_respects_the_cap(trained):
+    cfg, metrics, _, _ = trained
+    assert metrics["threshold"] == metrics["cv"]["pooled"]["threshold"]
+    assert metrics["cv"]["pooled"]["ham_fpr"] <= cfg["max_ham_fpr"]
+
+
+def test_saved_model_reproduces_the_reported_test_metrics(trained):
+    cfg, metrics, _, te = trained
+    clf = SpamClassifier.load(cfg["paths"]["models_dir"])
+    scores = [r["spam_probability"] for r in clf.predict_many(te["text"].tolist())]
+    assert compute_metrics(te["label"], scores, clf.threshold) == metrics["test"]
+
+
+def test_training_is_deterministic(trained, tiny_cfg):
+    _, first, tr, te = trained
+    again = train.run_training(tiny_cfg, tr, te)
+    assert again["threshold"] == first["threshold"] and again["test"] == first["test"]

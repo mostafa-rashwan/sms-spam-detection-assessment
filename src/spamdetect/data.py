@@ -11,8 +11,14 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
+from scipy.sparse.csgraph import connected_components
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.neighbors import radius_neighbors_graph
+
+from .preprocessing import preprocess
 
 log = logging.getLogger(__name__)
 
@@ -96,14 +102,28 @@ def clean(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
     return out, stats
 
 
-def split(
-    df: pd.DataFrame, test_size: float, seed: int
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Stratified, reproducible train/test split. Indices refer to the cleaned frame."""
-    train_idx, test_idx = train_test_split(
-        df.index.to_numpy(), test_size=test_size, stratify=df["label"], random_state=seed
-    )
-    return df.loc[sorted(train_idx)].copy(), df.loc[sorted(test_idx)].copy()
+def near_duplicate_groups(texts: pd.Series, similarity: float) -> np.ndarray:
+    """Give messages that are almost the same text the same group number.
+
+    Spam campaigns repeat one template with a new phone number or code. Two messages are linked
+    when the cosine similarity of their character n-grams reaches ``similarity``; linked messages,
+    directly or through others, form one group. Used only to split the data, never as a feature.
+    """
+    vectors = TfidfVectorizer(
+        analyzer="char_wb", ngram_range=(3, 5), preprocessor=preprocess).fit_transform(texts)
+    links = radius_neighbors_graph(vectors, 1 - similarity, metric="cosine")
+    _, groups = connected_components(links, directed=False)
+    return groups
+
+
+def split(df: pd.DataFrame, test_size: float, seed: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Reproducible stratified split that keeps every ``group`` whole on one side.
+
+    The test set is one fold of ``round(1 / test_size)``, so 0.2 means one fold out of five.
+    """
+    folds = StratifiedGroupKFold(round(1 / test_size), shuffle=True, random_state=seed)
+    train_pos, test_pos = next(folds.split(df["text"], df["label"], df["group"]))
+    return df.iloc[train_pos].copy(), df.iloc[test_pos].copy()
 
 
 def prepare_data(cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
@@ -121,6 +141,8 @@ def prepare_data(cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame, dict[
     if expected and len(raw) != expected:
         log.warning("Parsed %d rows but UCI documents %d", len(raw), expected)
     df, stats = clean(raw)
+    df["group"] = near_duplicate_groups(df["text"], cfg["near_duplicate_similarity"])
+    stats["near_duplicate_groups"] = int(df["group"].nunique())
     train, test = split(df, cfg["test_size"], cfg["seed"])
     proc = Path(cfg["paths"]["processed_dir"])
     proc.mkdir(parents=True, exist_ok=True)

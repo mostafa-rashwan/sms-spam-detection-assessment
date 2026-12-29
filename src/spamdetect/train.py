@@ -16,9 +16,8 @@ import joblib
 import numpy as np
 import pandas as pd
 import sklearn
-from sklearn.base import clone
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.model_selection import GridSearchCV, StratifiedKFold
+from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold, cross_val_predict
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.pipeline import Pipeline
 
@@ -30,15 +29,13 @@ log = logging.getLogger(__name__)
 TIE_TOLERANCE = 0.005  # recall differences below this are treated as ties -> prefer simpler model
 
 
-def _oof(pipe: Pipeline, texts: np.ndarray, y: np.ndarray, skf: StratifiedKFold):
+def _oof(pipe: Pipeline, texts: np.ndarray, y: np.ndarray, groups: np.ndarray, cv: StratifiedGroupKFold):
     """Out-of-fold spam scores plus the fold index of every row."""
-    scores = np.zeros(len(y))
+    scores = cross_val_predict(pipe, texts, y, groups=groups, cv=cv, method="predict_proba", n_jobs=-1)
     folds = np.zeros(len(y), dtype=int)
-    for k, (tr, va) in enumerate(skf.split(texts, y)):
-        m = clone(pipe).fit(texts[tr], y[tr])
-        scores[va] = m.predict_proba(texts[va])[:, 1]
+    for k, (_, va) in enumerate(cv.split(texts, y, groups)):
         folds[va] = k
-    return scores, folds
+    return scores[:, 1], folds
 
 
 def _cv_report(y, scores, folds, max_fpr):
@@ -67,11 +64,11 @@ def _baseline_pipeline(seed: int) -> Pipeline:
     ])
 
 
-def _tune(name, cfg, texts, y, skf):
+def _tune(name, cfg, texts, y, groups, cv):
     grid = make_grid(name, cfg)
     search = GridSearchCV(make_pipeline(name, cfg), grid, scoring="average_precision",
-                          cv=skf, n_jobs=-1, refit=False)
-    search.fit(texts, y)
+                          cv=cv, n_jobs=-1, refit=False)
+    search.fit(texts, y, groups=groups)
     return search.best_params_, float(search.best_score_)
 
 
@@ -82,13 +79,14 @@ def run_training(cfg: dict[str, Any], train_df: pd.DataFrame, test_df: pd.DataFr
     seed, max_fpr = cfg["seed"], cfg["max_ham_fpr"]
     X_tr, y_tr = train_df["text"].to_numpy(), train_df["label"].to_numpy()
     X_te, y_te = test_df["text"].to_numpy(), test_df["label"].to_numpy()
-    skf = StratifiedKFold(cfg["cv_folds"], shuffle=True, random_state=seed)
+    groups = train_df["group"].to_numpy()  # near-duplicates never sit in two folds
+    cv = StratifiedGroupKFold(cfg["cv_folds"], shuffle=True, random_state=seed)
 
     # --- 1. tune + OOF evaluation of every candidate (training split only) ---
     cand: dict[str, dict[str, Any]] = {}
     for name in cfg["candidates"]:
-        params, ap = _tune(name, cfg, X_tr, y_tr, skf)
-        scores, folds = _oof(make_pipeline(name, cfg, params), X_tr, y_tr, skf)
+        params, ap = _tune(name, cfg, X_tr, y_tr, groups, cv)
+        scores, folds = _oof(make_pipeline(name, cfg, params), X_tr, y_tr, groups, cv)
         rep = _cv_report(y_tr, scores, folds, max_fpr)
         cand[name] = {"params": params, "grid_pr_auc": ap, "cv": rep}
         log.info("%s: OOF recall=%.4f fpr=%.4f params=%s", name,
@@ -114,7 +112,7 @@ def run_training(cfg: dict[str, Any], train_df: pd.DataFrame, test_df: pd.DataFr
             params = {k: v for k, v in cand[chosen]["params"].items()
                       if not (k.startswith("features__char") and not trial["features"]["use_char"])}
             try:
-                s, f = _oof(make_pipeline(chosen, trial, params), X_tr, y_tr, skf)
+                s, f = _oof(make_pipeline(chosen, trial, params), X_tr, y_tr, groups, cv)
             except ImportError as exc:
                 ablation.append({"change": f"{section}.{key}={val}", "skipped": str(exc)})
                 continue
@@ -130,7 +128,7 @@ def run_training(cfg: dict[str, Any], train_df: pd.DataFrame, test_df: pd.DataFr
 
     # --- 4. final OOF threshold (on possibly ablated config), refit, single test evaluation ---
     final = make_pipeline(chosen, cfg, cand[chosen]["params"])
-    scores, folds = _oof(final, X_tr, y_tr, skf)
+    scores, folds = _oof(final, X_tr, y_tr, groups, cv)
     cv_final = _cv_report(y_tr, scores, folds, max_fpr)
     threshold = cv_final["threshold"]
     final.fit(X_tr, y_tr)
@@ -141,7 +139,7 @@ def run_training(cfg: dict[str, Any], train_df: pd.DataFrame, test_df: pd.DataFr
     baseline: dict[str, Any] = {}
     try:
         bp = _baseline_pipeline(seed)
-        b_oof, b_folds = _oof(bp, X_tr, y_tr, skf)
+        b_oof, b_folds = _oof(bp, X_tr, y_tr, groups, cv)
         b_thr = ev.threshold_at_fpr(y_tr, b_oof, max_fpr)[0]
         bp.fit(X_tr, y_tr)
         b_scores = bp.predict_proba(X_te)[:, 1]

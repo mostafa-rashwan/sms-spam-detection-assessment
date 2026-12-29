@@ -1,6 +1,6 @@
 import json
+import shutil
 import warnings
-from pathlib import Path
 
 import pytest
 
@@ -32,8 +32,8 @@ def test_missing_model_message(tmp_path):
         SpamClassifier.load(tmp_path)
 
 
-def test_version_mismatch_warns(trained):
-    models = Path(trained[0]["paths"]["models_dir"])
+def test_version_mismatch_warns(trained, tmp_path):
+    models = shutil.copytree(trained[0]["paths"]["models_dir"], tmp_path / "models")
     meta = json.loads((models / "metadata.json").read_text())
     meta["sklearn_version"] = "0.0.1"
     (models / "metadata.json").write_text(json.dumps(meta))

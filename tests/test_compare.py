@@ -1,6 +1,5 @@
 import numpy as np
 
-from spamdetect import data
 from spamdetect.compare import compare_features, example_table
 from spamdetect.evaluate import compute_metrics
 from spamdetect.features import build_bow, build_word_tfidf
@@ -19,9 +18,8 @@ def test_example_table(tiny_cfg):
     assert table.loc["free", "TF-IDF"] > table.loc["now", "TF-IDF"]
 
 
-def test_compare_features(tiny_cfg, raw_df):
-    df, _ = data.clean(raw_df)
-    train_df, test_df = data.split(df, tiny_cfg["test_size"], tiny_cfg["seed"])
+def test_compare_features(tiny_cfg, split_frames):
+    train_df, test_df = split_frames
     out = compare_features(tiny_cfg, train_df, test_df)
     assert len(out) == 4 and set(out["features"]) == {"BOW", "TF-IDF"}
     assert (out[["TN", "FP", "FN", "TP"]].sum(axis=1) == len(test_df)).all()
