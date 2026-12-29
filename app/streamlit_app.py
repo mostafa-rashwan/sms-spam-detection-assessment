@@ -8,10 +8,19 @@ from spamdetect.predict import SpamClassifier
 
 MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
 EXAMPLES = {
-    "Obvious spam": "WINNER!! You have won a £1000 prize. Call 09061701461 now to claim.",
-    "Normal chat": "Ok see you at the station at 6, bring the umbrella.",
-    "Legitimate transactional": "Your Barclays code is 482913. Do not share it. If you did not "
-                                "request this, call 0345 734 5345.",
+    "Prize scam": "WINNER!! You have won a £1000 prize. Call 09061701461 now to claim.",
+    "Chat with a friend": "Ok see you at the station at 6, bring the umbrella.",
+    "Bank code (known mistake)": "Your Barclays code is 482913. Do not share it. If you did not "
+                                 "request this, call 0345 734 5345.",
+}
+MODEL_NAMES = {
+    "multinomial_nb": "Multinomial Naive Bayes", "complement_nb": "Complement Naive Bayes",
+    "logreg": "Logistic Regression", "linear_svm": "Linear SVM", "random_forest": "Random Forest",
+}
+
+TOKEN_NAMES = {
+    "urltoken": "[link]", "emailtoken": "[email]", "phonetoken": "[phone number]",
+    "currencytoken": "[amount of money]", "numbertoken": "[number]",
 }
 
 
@@ -20,51 +29,63 @@ def get_classifier() -> SpamClassifier:
     return SpamClassifier.load(MODEL_DIR)
 
 
-st.set_page_config(page_title="SMS Spam Detector", page_icon="📱")
-st.title("📱 SMS Spam Detector")
+def use_example(text: str) -> None:
+    st.session_state["text"] = text
+
+
+def word_influence(clf: SpamClassifier, text: str, count: int = 5) -> list[tuple[str, float]]:
+    """The strongest words and word pairs; letter groups such as "eto" mean nothing to a reader."""
+    words = []
+    for name, weight in clf.explain(text, top_k=clf.max_length * 10):
+        if name.startswith("word__"):
+            label = name.removeprefix("word__")
+            for token, meaning in TOKEN_NAMES.items():
+                label = label.replace(token, meaning)
+            words.append((label, weight))
+    return words[:count]
+
+
+st.set_page_config(page_title="SMS spam check")
+st.title("SMS spam check")
+st.write("Paste an English text message to see whether the model reads it as spam, and why.")
 
 try:
     clf = get_classifier()
 except FileNotFoundError as exc:
-    st.error(f"{exc}")
+    st.error(str(exc))
     st.stop()
 
 meta = clf.metadata
+test = meta["test_metrics"]
 with st.sidebar:
-    st.header("Model card")
-    st.write(f"**Model:** {meta['model_name']}")
-    st.write(f"**Test accuracy:** {meta['test_metrics']['accuracy']:.3f}")
-    st.write(f"**Test recall:** {meta['test_metrics']['recall']:.3f}")
-    st.write(f"**Test ham FPR:** {meta['test_metrics']['ham_fpr']:.4f}")
-    st.write(f"**Threshold:** {meta['threshold']:.3f}")
-    st.write(f"**Dataset:** {meta['dataset']}")
-    st.write(f"**Trained:** {meta['created_at']}")
-    st.caption("Small, dated (2011, UK/Singapore) corpus - treat verdicts as indicative.")
+    st.header("About the model")
+    st.write(f"{MODEL_NAMES[meta['model_name']]}, trained {meta['created_at'][:10]}.")
+    st.write(f"On {test['tp'] + test['fn'] + test['tn'] + test['fp']:,} messages kept out of training:")
+    st.write(f"- caught {test['tp']} of {test['tp'] + test['fn']} spam messages\n"
+             f"- wrongly flagged {test['fp']} of {test['fp'] + test['tn']} normal messages")
+    st.write("The training messages are from the UK and Singapore, collected by 2011. "
+             "Newer kinds of spam may be missed.")
 
-if "text" not in st.session_state:
-    st.session_state["text"] = ""
-cols = st.columns(len(EXAMPLES))
-for col, (label, example) in zip(cols, EXAMPLES.items(), strict=True):
-    if col.button(label, use_container_width=True):
-        st.session_state["text"] = example
+st.write("Try an example, or write your own:")
+with st.container(horizontal=True):
+    for label, example in EXAMPLES.items():
+        st.button(label, on_click=use_example, args=(example,))
 
 text = st.text_area("Message", key="text", height=140, max_chars=clf.max_length)
 
-if st.button("Classify", type="primary"):
+if st.button("Check message", type="primary"):
     try:
         result = clf.predict(text)
-    except ValueError as exc:
-        st.warning(f"Please enter a valid message: {exc}")
+    except ValueError:
+        st.warning("Write or paste a message first.")
     else:
-        if result["label"] == "spam":
-            st.error("🚫 Spam")
-        else:
-            st.success("✅ Not spam (ham)")
-        st.progress(min(max(result["spam_probability"], 0.0), 1.0),
-                    text=f"Spam probability {result['spam_probability']:.3f} "
-                         f"(threshold {result['threshold']:.3f})")
-        top = clf.explain(text, top_k=5)
+        st.subheader("Spam" if result["label"] == "spam" else "Not spam")
+        st.progress(result["spam_probability"],
+                    text=f"Spam score {result['spam_probability']:.2f}. "
+                         f"Messages from {result['threshold']:.2f} up are marked as spam.")
+        top = word_influence(clf, text)
         if top:
-            st.subheader("Top contributing n-grams")
-            st.table({"n-gram": [n for n, _ in top],
-                      "contribution (+ = spam)": [round(v, 3) for _, v in top]})
+            st.write("Words that influenced the score most:")
+            st.table({"Part of the message": [label for label, _ in top],
+                      "Pushes towards": ["spam" if v > 0 else "not spam" for _, v in top],
+                      "Strength": [f"{abs(v):.2f}" for _, v in top]})
