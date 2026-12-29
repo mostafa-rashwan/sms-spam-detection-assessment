@@ -1,4 +1,4 @@
-"""Compare BOW and TF-IDF features: same data, same models, accuracy and confusion matrix."""
+"""Compare BOW and TF-IDF features: same data, same models, accuracy, spam metrics, confusion matrix."""
 
 from __future__ import annotations
 
@@ -7,20 +7,20 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from sklearn.metrics import accuracy_score, confusion_matrix
 from sklearn.pipeline import Pipeline
 
-from .features import build_bow, build_word_tfidf
+from .evaluate import compute_metrics
+from .features import build_count, build_tfidf
 from .models import make_estimator
 
 EXAMPLE = "Free prize! Call now to claim your free prize"
-FEATURES = {"BOW": build_bow, "TF-IDF": build_word_tfidf}
+FEATURES = {"BOW": build_count, "TF-IDF": build_tfidf}
 MODELS = {"Naive Bayes": "multinomial_nb", "Linear SVM": "linear_svm"}
 
 
 def example_table(cfg: dict[str, Any], texts, message: str = EXAMPLE) -> pd.DataFrame:
     """BOW count and TF-IDF weight of every single word of ``message``."""
-    bow, tfidf = build_bow(cfg).fit(texts), build_word_tfidf(cfg).fit(texts)
+    bow, tfidf = build_count(cfg).fit(texts), build_tfidf(cfg).fit(texts)
     counts, weights = bow.transform([message]), tfidf.transform([message])
     rows = [{"word": w, "BOW": int(counts[0, bow.vocabulary_[w]]),
              "TF-IDF": round(float(weights[0, tfidf.vocabulary_[w]]), 3)}
@@ -33,16 +33,12 @@ def compare_features(cfg: dict[str, Any], train_df: pd.DataFrame, test_df: pd.Da
     rows = []
     for feature_name, build in FEATURES.items():
         for model_name, key in MODELS.items():
-            clf = make_estimator(key, cfg["seed"])
-            if key == "linear_svm":
-                clf.set_params(estimator__max_iter=20000)  # raw counts need more iterations
-            pipe = Pipeline([("features", build(cfg)), ("clf", clf)])
+            pipe = Pipeline([("features", build(cfg)), ("clf", make_estimator(key, cfg["seed"]))])
             pipe.fit(train_df["text"], train_df["label"])
-            pred = pipe.predict(test_df["text"])
-            tn, fp, fn, tp = confusion_matrix(test_df["label"], pred, labels=[0, 1]).ravel()
+            m = compute_metrics(test_df["label"], pipe.predict_proba(test_df["text"])[:, 1], 0.5)
             rows.append({"features": feature_name, "model": model_name,
-                         "accuracy": round(float(accuracy_score(test_df["label"], pred)), 4),
-                         "TN": int(tn), "FP": int(fp), "FN": int(fn), "TP": int(tp)})
+                         **{k: round(m[k], 4) for k in ("accuracy", "precision", "recall", "f1")},
+                         **{k.upper(): m[k] for k in ("tn", "fp", "fn", "tp")}})
     return pd.DataFrame(rows)
 
 

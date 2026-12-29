@@ -27,7 +27,8 @@ def make_estimator(name: str, seed: int):
         return LogisticRegression(class_weight="balanced", max_iter=2000, random_state=seed)
     if name == "linear_svm":
         return CalibratedClassifierCV(
-            LinearSVC(class_weight="balanced", random_state=seed), cv=3, method="sigmoid")
+            # raw counts (features.method: count) need more than the default 1,000 iterations
+            LinearSVC(class_weight="balanced", max_iter=20000, random_state=seed), cv=3, method="sigmoid")
     if name == "random_forest":
         return RandomForestClassifier(
             n_estimators=200, class_weight="balanced_subsample", random_state=seed, n_jobs=1)

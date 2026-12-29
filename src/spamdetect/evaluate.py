@@ -55,6 +55,16 @@ def compute_metrics(y: np.ndarray, scores: np.ndarray, threshold: float) -> dict
     }
 
 
+def wilson_interval(successes: int, total: int) -> tuple[float, float]:
+    """95 % confidence interval of a proportion (Wilson score), usable for small counts."""
+    z = 1.96
+    p = successes / total
+    centre = p + z**2 / (2 * total)
+    margin = z * np.sqrt(p * (1 - p) / total + z**2 / (4 * total**2))
+    scale = 1 + z**2 / total
+    return float((centre - margin) / scale), float((centre + margin) / scale)
+
+
 def summarize_folds(fold_metrics: list[dict[str, float]]) -> dict[str, dict[str, float]]:
     """Mean and std of each numeric metric over folds."""
     keys = ["precision", "recall", "f1", "pr_auc", "roc_auc", "ham_fpr"]

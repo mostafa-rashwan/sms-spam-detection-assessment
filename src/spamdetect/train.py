@@ -48,7 +48,7 @@ def _cv_report(y, scores, folds, max_fpr):
 
 
 def _baseline_pipeline(seed: int) -> Pipeline:
-    """Repo-B-style baseline: alpha-only text, stopwords + Porter stem, TF-IDF(3000), MultinomialNB."""
+    """Simple baseline: letters-only text, stopwords + Porter stem, TF-IDF(3000), MultinomialNB."""
     from nltk.stem import PorterStemmer
     from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 
@@ -135,7 +135,7 @@ def run_training(cfg: dict[str, Any], train_df: pd.DataFrame, test_df: pd.DataFr
     test_scores = final.predict_proba(X_te)[:, 1]
     test_m = ev.compute_metrics(y_te, test_scores, threshold)
 
-    # --- 5. baseline (Repo-B-style) on the same split ---
+    # --- 5. baseline  on the same split ---
     baseline: dict[str, Any] = {}
     try:
         bp = _baseline_pipeline(seed)
@@ -163,6 +163,7 @@ def run_training(cfg: dict[str, Any], train_df: pd.DataFrame, test_df: pd.DataFr
         "ablation": ablation,
         "cv": {"pooled": cv_final["pooled"], "folds": cv_final["folds"]},
         "test": test_m,
+        "test_recall_ci95": ev.wilson_interval(test_m["tp"], test_m["tp"] + test_m["fn"]),
         "baseline": baseline,
         "split": {"train_n": len(y_tr), "test_n": len(y_te)},
     }
@@ -209,7 +210,9 @@ def main() -> None:
     print(json.dumps({"selected_model": m["selected_model"], "threshold": m["threshold"],
                       "test": m["test"]}, indent=2))
     t = m["test"]
-    print(f"\nTest accuracy: {t['accuracy']:.4f}\n\nConfusion matrix (rows = actual, columns = predicted)")
+    low, high = m["test_recall_ci95"]
+    print(f"\nTest accuracy: {t['accuracy']:.4f}, spam recall: {t['recall']:.4f} "
+          f"(95% interval {low:.3f} to {high:.3f})\n\nConfusion matrix (rows = actual, columns = predicted)")
     print(pd.DataFrame([[t["tn"], t["fp"]], [t["fn"], t["tp"]]],
                        index=["ham", "spam"], columns=["ham", "spam"]).to_string())
 
