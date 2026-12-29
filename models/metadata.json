@@ -1,0 +1,43 @@
+{
+  "model_name": "logreg",
+  "params": {
+    "clf__C": "30.0",
+    "features__word__min_df": "1"
+  },
+  "threshold": 0.3561627651670089,
+  "max_ham_fpr": 0.005,
+  "max_length": 1000,
+  "cv_metrics": {
+    "threshold": 0.3561627651670089,
+    "accuracy": 0.9900678294573644,
+    "precision": 0.9664694280078896,
+    "recall": 0.953307392996109,
+    "f1": 0.959843290891283,
+    "pr_auc": 0.9856749234436769,
+    "roc_auc": 0.9956007657208563,
+    "ham_fpr": 0.004703929164360819,
+    "tn": 3597,
+    "fp": 17,
+    "fn": 24,
+    "tp": 490
+  },
+  "test_metrics": {
+    "threshold": 0.3561627651670089,
+    "accuracy": 0.9932170542635659,
+    "precision": 1.0,
+    "recall": 0.9453125,
+    "f1": 0.9718875502008032,
+    "pr_auc": 0.9853774510425574,
+    "roc_auc": 0.9925159015486725,
+    "ham_fpr": 0.0,
+    "tn": 904,
+    "fp": 0,
+    "fn": 7,
+    "tp": 121
+  },
+  "dataset": "UCI SMS Spam Collection v.1 (id 228), de-duplicated",
+  "data_checksum_sha256": "7d039a24a6083ed9ef0f806ebad56bbb976e3aeb8de05669173bfdc4996c239d",
+  "python_version": "3.12.10",
+  "sklearn_version": "1.9.1",
+  "created_at": "2026-12-29T06:33:10+00:00"
+}

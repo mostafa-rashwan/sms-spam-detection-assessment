@@ -1,12 +1,16 @@
 """Thin Streamlit client over ``spamdetect.predict`` (presentation only)."""
 
+import sys
 from pathlib import Path
 
 import streamlit as st
 
-from spamdetect.predict import SpamClassifier
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))  # the hosted app installs requirements.txt, not this package
 
-MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
+from spamdetect.predict import SpamClassifier  # noqa: E402
+
+MODEL_DIR = ROOT / "models"
 EXAMPLES = {
     "Prize scam": "WINNER!! You have won a £1000 prize. Call 09061701461 now to claim.",
     "Chat with a friend": "Ok see you at the station at 6, bring the umbrella.",

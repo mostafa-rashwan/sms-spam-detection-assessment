@@ -1,6 +1,5 @@
 data/raw/
 data/processed/
-models/
 reports/
 .venv/
 __pycache__/

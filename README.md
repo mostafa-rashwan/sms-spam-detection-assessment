@@ -36,8 +36,9 @@ ruff check .
 ```
 
 `predict` prints one JSON object per message. Rows it cannot score, such as empty ones, get an `error`
-field and the command ends with exit code 1. Training writes `models/` and `reports/` (metrics, plots and
-the misclassified test messages); Git ignores both, so train before using `predict` or the app.
+field and the command ends with exit code 1. The trained model is included in
+`models/`, so `predict` and the app work without training. Training replaces it and writes `reports/`
+(metrics, plots and the misclassified test messages), which Git ignores.
 
 ## Data
 
@@ -139,6 +140,7 @@ src/spamdetect/
   compare.py              Bag of Words against TF-IDF
   predict.py              saved-model loading, command line, explanation
 app/streamlit_app.py      web page over predict.py
+models/                   the trained model and its metadata
 notebooks/01_eda.ipynb    first look at the data
 tests/                    run on made-up messages, without the dataset
 ```
