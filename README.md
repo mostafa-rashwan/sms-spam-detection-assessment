@@ -4,6 +4,8 @@ Classifies English text messages as spam or ham (normal). It trains five scikit-
 UCI SMS Spam Collection, picks one by cross-validation, and offers it through a command line and a
 small Streamlit app.
 
+**[Try it in the browser](https://sms-spam-catch.streamlit.app/)**. If the app is asleep, press the button to wake it.
+
 Blocking a real message is worse than letting one spam message through, so the goal is to catch as much
 spam as possible while flagging at most 0.5% of ham.
 
