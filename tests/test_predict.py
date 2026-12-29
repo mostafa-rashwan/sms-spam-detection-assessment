@@ -22,6 +22,16 @@ def test_schema_and_obvious_examples(trained):
     assert len(clf.predict_many(["hello there", "free prize now"])) == 2
 
 
+def test_label_follows_the_saved_threshold(trained):
+    clf = _clf(trained[0])
+    message = "Claim your prize now"
+    score = clf.predict(message)["spam_probability"]
+    clf.threshold = score
+    assert clf.predict(message)["label"] == "spam"
+    clf.threshold = score + 0.001
+    assert clf.predict(message)["label"] == "ham"
+
+
 @pytest.mark.parametrize("bad", ["", "   ", None, 42, "x" * 5000])
 def test_invalid_inputs_raise(trained, bad):
     with pytest.raises(ValueError):
