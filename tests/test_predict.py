@@ -1,10 +1,11 @@
 import json
 import shutil
+import sys
 import warnings
 
 import pytest
 
-from spamdetect.predict import SpamClassifier
+from spamdetect.predict import SpamClassifier, main
 
 
 def _clf(cfg):
@@ -51,3 +52,30 @@ def test_explain_returns_ngrams(trained):
     clf = _clf(trained[0])
     top = clf.explain("WINNER!! Claim your £1000 prize now", top_k=3)
     assert 0 < len(top) <= 3 and all(isinstance(n, str) for n, _ in top)
+
+
+def run_cli(monkeypatch, capfdbinary, *args):
+    monkeypatch.setattr(sys, "argv", ["predict", *map(str, args)])
+    with pytest.raises(SystemExit) as stop:
+        main()
+    sys.stdout.flush()
+    out, err = capfdbinary.readouterr()
+    return stop.value.code, [json.loads(x) for x in out.decode("utf-8").splitlines()], err.decode()
+
+
+def test_cli_scores_good_rows_and_reports_bad_ones(trained, tmp_path, monkeypatch, capfdbinary):
+    csv = tmp_path / "in.csv"
+    csv.write_text('text\nN/A\n""\nFree prize 😀 call 09061701461\n', encoding="utf-8")
+    code, rows, _ = run_cli(monkeypatch, capfdbinary, "--file", csv,
+                            "--model-dir", trained[0]["paths"]["models_dir"])
+    assert code == 1
+    assert [r["text"] for r in rows] == ["N/A", "", "Free prize 😀 call 09061701461"]
+    assert ["error" in r for r in rows] == [False, True, False]
+
+
+def test_cli_refuses_a_file_without_a_header(trained, tmp_path, monkeypatch, capfdbinary):
+    csv = tmp_path / "in.csv"
+    csv.write_text("Free prize\nsee you at 6\n", encoding="utf-8")
+    code, rows, err = run_cli(monkeypatch, capfdbinary, "--file", csv,
+                              "--model-dir", trained[0]["paths"]["models_dir"])
+    assert code == 1 and rows == [] and "'text' column" in err

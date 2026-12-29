@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import sys
 import warnings
 from pathlib import Path
 from typing import Any
@@ -69,7 +70,10 @@ class SpamClassifier:
         return self.predict_many([text])[0]
 
     def explain(self, text: str, top_k: int = 5) -> list[tuple[str, float]]:
-        """Top n-grams pushing the message towards spam (linear / NB models; else empty)."""
+        """The ``top_k`` n-grams with most influence: positive pushes to spam, negative to ham.
+
+        Works for linear and Naive Bayes models; returns an empty list for others.
+        """
         text = self._validate(text)
         clf = self.pipeline.named_steps["clf"]
         weights = _spam_weights(clf)
@@ -96,23 +100,37 @@ def _spam_weights(clf) -> np.ndarray | None:
     return None
 
 
+def read_messages(path: str | Path) -> list[str]:
+    """Read the ``text`` column of a CSV; empty cells and words such as "N/A" stay as written."""
+    df = pd.read_csv(path, dtype=str, keep_default_na=False, skip_blank_lines=False)
+    if "text" not in df:
+        raise ValueError(f"{path} needs a header row with a 'text' column")
+    return df["text"].tolist()
+
+
 def main() -> None:
     """CLI: ``python -m spamdetect.predict "message"`` or ``--file messages.csv``."""
     ap = argparse.ArgumentParser(description="Classify SMS messages")
-    ap.add_argument("message", nargs="?", help="a single message")
-    ap.add_argument("--file", help="CSV with a 'text' column (or first column)")
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("message", nargs="?", help="a single message")
+    source.add_argument("--file", help="CSV with a 'text' column")
     ap.add_argument("--model-dir", default="models")
     args = ap.parse_args()
-    if not args.message and not args.file:
-        ap.error("provide a message or --file")
-    clf = SpamClassifier.load(args.model_dir)
-    if args.file:
-        df = pd.read_csv(args.file)
-        texts = df["text"].astype(str).tolist() if "text" in df else df.iloc[:, 0].astype(str).tolist()
-    else:
-        texts = [args.message]
-    for t, r in zip(texts, clf.predict_many(texts), strict=True):
-        print(json.dumps({"text": t, **r}, ensure_ascii=False))
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to a codepage without emoji
+    try:
+        clf = SpamClassifier.load(args.model_dir)
+        texts = read_messages(args.file) if args.file else [args.message]
+    except (OSError, ValueError) as exc:
+        ap.exit(1, f"error: {exc}\n")
+
+    failed = False
+    for text in texts:
+        try:
+            result = clf.predict(text)
+        except ValueError as exc:  # one bad row must not lose the results of the others
+            result, failed = {"error": str(exc)}, True
+        print(json.dumps({"text": text, **result}, ensure_ascii=False))
+    ap.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":
