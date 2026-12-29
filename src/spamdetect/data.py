@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import logging
 import urllib.request
@@ -25,35 +26,27 @@ log = logging.getLogger(__name__)
 LABEL_MAP = {"ham": 0, "spam": 1}
 
 
-def sha256_of(path: str | Path) -> str:
-    """Return the SHA-256 hex digest of a file."""
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def download(raw_dir: str | Path, url: str, member: str = "SMSSpamCollection") -> Path:
-    """Download the UCI zip, extract ``member`` into ``raw_dir`` and write its SHA-256 to CHECKSUM."""
+def download(raw_dir: str | Path, url: str, member: str, sha256: str) -> Path:
+    """Download the UCI zip and save ``member`` in ``raw_dir`` if it has the expected SHA-256."""
     raw_dir = Path(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
     target = raw_dir / member
-    zip_path = raw_dir / "sms_spam_collection.zip"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "spamdetect/0.1"})
-        with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as out:
-            out.write(resp.read())
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            archive = io.BytesIO(resp.read())
     except OSError as exc:
         raise RuntimeError(
             f"Could not download the dataset ({exc}). Download {url} manually and place the "
             f"'{member}' file in {raw_dir}."
         ) from exc
-    with zipfile.ZipFile(zip_path) as zf:
-        zf.extract(member, raw_dir)
-    digest = sha256_of(target)
-    (raw_dir / "CHECKSUM").write_text(f"{digest}  {member}\n", encoding="utf-8")
-    log.info("Downloaded %s (sha256=%s)", target, digest)
+    with zipfile.ZipFile(archive) as zf:
+        content = zf.read(member)
+    digest = hashlib.sha256(content).hexdigest()
+    if digest != sha256:
+        raise RuntimeError(f"Downloaded {member} has SHA-256 {digest}, expected {sha256}; nothing was saved.")
+    target.write_bytes(content)
+    log.info("Downloaded %s", target)
     return target
 
 
@@ -150,7 +143,7 @@ def prepare_data(cfg: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame, dict[
     pd.Series(train.index, name="row_id").to_csv(proc / "train_idx.csv", index=False)
     pd.Series(test.index, name="row_id").to_csv(proc / "test_idx.csv", index=False)
     manifest = {
-        "checksum_sha256": sha256_of(path),
+        "checksum_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "seed": cfg["seed"],
         "test_size": cfg["test_size"],
         "parsed_rows": len(raw),
@@ -171,7 +164,7 @@ def main() -> None:
 
     setup_logging()
     cfg = load_config("config.yaml")
-    download(cfg["paths"]["raw_dir"], cfg["dataset"]["url"], cfg["dataset"]["member"])
+    download(cfg["paths"]["raw_dir"], **{k: cfg["dataset"][k] for k in ("url", "member", "sha256")})
     _, _, manifest = prepare_data(cfg)
     print(json.dumps(manifest, indent=2))
 

@@ -1,3 +1,6 @@
+import hashlib
+import zipfile
+
 import pandas as pd
 import pytest
 
@@ -30,6 +33,17 @@ def test_parse_rejects_extra_columns(tmp_path):
     p.write_text("ham\ta\tb\n", encoding="utf-8")
     with pytest.raises(ValueError):
         data.parse(p)
+
+
+def test_download_saves_only_the_expected_file(tmp_path):
+    archive = tmp_path / "corpus.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("SMSSpamCollection", "ham\thello\n")
+    good = hashlib.sha256(b"ham\thello\n").hexdigest()
+    with pytest.raises(RuntimeError, match="expected"):
+        data.download(tmp_path / "raw", archive.as_uri(), "SMSSpamCollection", "0" * 64)
+    assert not (tmp_path / "raw" / "SMSSpamCollection").exists()
+    assert data.download(tmp_path / "raw", archive.as_uri(), "SMSSpamCollection", good).exists()
 
 
 def test_clean_dedups_and_maps_labels():
