@@ -13,9 +13,7 @@ This project trains on the **SMS Spam Collection v.1** (UCI Machine Learning Rep
 The design was informed by an analysis of two public repositories that use the same corpus.
 Neither carries a license, so **no code, notebooks, images or model files were copied**; only
 high-level ideas (and their published pitfalls) were used and everything was re-implemented from scratch.
-Both are credited as inspiration:
+Their names and authors were not recorded when the project started, so they are described here:
 
-- SMS spam classifier repo A (TF-IDF + oversampling approach) — GitHub, author unspecified in this project's brief.
-- SMS spam classifier repo B (TF-IDF + MultinomialNB with Streamlit app) — GitHub, author unspecified in this project's brief.
-
-(The exact repository URLs were not supplied in the implementation brief; add them here.)
+- one used TF-IDF with oversampling
+- one used TF-IDF and Multinomial Naive Bayes with a Streamlit app; the simple baseline in `train.py` follows its approach

@@ -1,81 +1,150 @@
-# spamdetect — SMS spam classifier
+# SMS spam detection
 
-Leakage-free classifier for **SMS** (not email) spam, trained on the UCI SMS Spam Collection.
-It picks the model and decision threshold that **maximise spam recall subject to a ham false-positive
-rate (FPR) ≤ 0.5 %**, because blocking a legitimate message costs more than letting some spam through.
+Classifies English text messages as spam or ham (normal). It trains five scikit-learn models on the
+UCI SMS Spam Collection, picks one by cross-validation, and offers it through a command line and a
+small Streamlit app.
 
-## Dataset
-UCI SMS Spam Collection v.1 (id 228), Almeida & Gómez Hidalgo (2011), DOI 10.24432/C5CC84, CC BY 4.0.
-Downloaded at run time; not redistributed. See `NOTICE.md`.
+Blocking a real message is worse than letting one spam message through, so the goal is to catch as much
+spam as possible while flagging at most 0.5% of ham.
 
-## Install & run
+The repository began as a university NLP assessment on text preprocessing and a bigram language model.
+That part was submitted and removed; it is still in the Git history (`git show ab9429a --stat`).
+
+## Run it
+
+Needs Python 3.12 or newer (checked on 3.12, Windows 11) and about 3 minutes for training.
+
 ```bash
-pip install -e ".[dev,app]"            # plus: pip install nltk  (baseline / stemming ablation only)
-python -m spamdetect.data              # download + checksum + split
-python -m spamdetect.train --config config.yaml
-python -m spamdetect.compare             # BOW vs TF-IDF: accuracy + confusion matrix
-python -m spamdetect.predict "Free prize! Call 09061701461 now"
-python -m spamdetect.predict --file messages.csv --model-dir models
-streamlit run app/streamlit_app.py
-pytest && ruff check .
+python -m venv .venv
+.venv\Scripts\activate             # Linux and macOS: source .venv/bin/activate
+pip install -r requirements-dev.txt
+pip install -e . --no-deps
+
+python -m spamdetect.data          # download the dataset, check its SHA-256, split it
+python -m spamdetect.train         # choose, train and save the model
 ```
 
-## Layout
-`src/spamdetect`: `data` (download/parse/dedup/split), `preprocessing` (the single `preprocess`),
-`features` (BOW, TF-IDF word+char FeatureUnion, optional meta features), `models` (candidates+grids),
-`train` (tuning, threshold, selection, one test evaluation), `evaluate`, `compare` (BOW vs TF-IDF), `predict` (API+CLI+explain).
-`app/streamlit_app.py` is a thin client over `spamdetect.predict`.
+Then, from the same folder:
 
-### Feature extraction methods
-`features.py` has one function per method and a selector, `feature_extraction(method, cfg)`:
-`build_binary` (word present = 1, absent = 0), `build_count` (Bag of Words counts) and `build_tfidf`
-(word TF-IDF, with the existing char TF-IDF alongside). All use the same `preprocess`, n-grams and
-token pattern, and are fitted inside the `Pipeline` on training data only. The final pipeline uses
-`features.method` in `config.yaml` (`tfidf`, unchanged); set it to `binary` or `count` to experiment.
+```bash
+python -m spamdetect.predict "Free prize! Call 09061701461 now"
+python -m spamdetect.predict --file messages.csv     # needs a header row with a "text" column
+streamlit run app/streamlit_app.py
+python -m spamdetect.compare       # Bag of Words against TF-IDF
+pytest
+ruff check .
+```
 
-## Methodology
-- Parsed 5,574 rows (matches UCI; the "5,572" seen elsewhere comes from pandas quote handling, avoided with `QUOTE_NONE`).
-  Whitespace-stripped exact duplicates (414) are dropped before splitting → 5,160 unique (642 spam / 4,518 ham). No label conflicts.
-- Stratified 80/20 split (seed 42): train 4,128 (514 spam), test 1,032 (128 spam).
-- Preprocessing keeps digit/currency signal through placeholder tokens (url/email/phone/currency/number).
-- Word 1–2-gram + char_wb 2–5-gram TF-IDF, all fitted inside the `Pipeline` on training data only.
-- 5-fold stratified CV on the training split only; hyper-parameters picked by PR-AUC; out-of-fold scores give the
-  threshold (max recall s.t. ham FPR ≤ cap). Near-ties (≤0.5 pp recall) go to the simpler model.
-- Test split scored once, at the OOF-chosen threshold.
+`predict` prints one JSON object per message. Rows it cannot score, such as empty ones, get an `error`
+field and the command ends with exit code 1. Training writes `models/` and `reports/` (metrics, plots and
+the misclassified test messages); Git ignores both, so train before using `predict` or the app.
 
-## Results (from `reports/metrics.json`)
-Selected: calibrated LinearSVC (C=3, word min_df=1), threshold 0.3463. Ablations (stop-words, stemming, no-char, meta-features) gave no gain > 0.5 pp, so none were kept.
+## Data
 
-| | Precision | Recall | F1 | PR-AUC | Ham FPR | FP / FN |
-|---|---|---|---|---|---|---|
-| **Selected, CV (pooled OOF, train)** | 0.971 | 0.963 | 0.967 | 0.985 | 0.0042 | 15 / 19 |
-| **Selected, test** | 0.969 | 0.977 | 0.973 | 0.996 | 0.0044 | 4 / 3 |
-| Baseline (Repo-B-style NB, thr 0.5), test | 0.990 | 0.758 | 0.858 | 0.945 | 0.0011 | 1 / 31 |
-| Baseline, FPR-cap threshold from OOF, test | 0.940 | 0.852 | 0.893 | 0.945 | 0.0077 | 7 / 19 |
+[SMS Spam Collection v.1](https://doi.org/10.24432/C5CC84), Almeida and Gómez Hidalgo, 2011, licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is downloaded when needed and not stored here.
 
-Other candidates' pooled-OOF recall: MultinomialNB 0.946, ComplementNB 0.946, LogReg 0.951 (FPR 0.0050), RandomForest 0.928.
-The baseline's stop-word list is scikit-learn's (not NLTK's) to avoid corpus downloads. Test numbers rest on only 128 spam
-messages (3 misses), so expect roughly ±1–2 pp of noise. The baseline's OOF-derived threshold exceeded the cap on test (0.77 %),
-a reminder that the cap holds in expectation, not per sample.
+The file has 5,574 messages. Removing 414 exact copies leaves 5,160: 4,518 ham and 642 spam (12.4%).
 
-### BOW vs TF-IDF (`python -m spamdetect.compare`)
-Same words and word pairs, same split, default model settings and decision rule, test split (1,032 messages). This is a
-side comparison only: it does not affect which model is selected. The selected model's test accuracy is 0.9932.
+## Method
 
-| Features | Model | Accuracy | TN | FP | FN | TP |
-|---|---|---|---|---|---|---|
-| BOW | Naive Bayes | 0.9903 | 902 | 2 | 8 | 120 |
-| BOW | Linear SVM | 0.9913 | 904 | 0 | 9 | 119 |
-| TF-IDF | Naive Bayes | 0.9612 | 904 | 0 | 40 | 88 |
-| TF-IDF | Linear SVM | 0.9913 | 900 | 4 | 5 | 123 |
+1. **Preprocessing.** Text is lowercased, and links, emails, phone numbers, prices and numbers become
+   tokens such as `phonetoken`. The function runs inside the saved pipeline, so training and prediction
+   cannot differ.
+2. **Masked values.** The dataset's authors hid private numbers in ham as `&lt;#&gt;`. This mark appears
+   254 times in ham and never in spam, so it is converted to an ordinary number token. Otherwise the
+   model would use it as a giveaway that real messages never contain.
+3. **Split.** 80% training, 20% test, with the same share of spam in both and a fixed seed. Spam campaigns
+   repeat one text with another phone number, so messages with a cosine similarity of 0.8 or more form a
+   group, and a group is never divided between training and test or between cross-validation folds.
+4. **Features.** TF-IDF of words and word pairs, plus groups of 2 to 5 letters. `features.method` in
+   `config.yaml` can switch to `binary` or `count`.
+5. **Choice of model.** Five-fold cross-validation on the training part only. Class weights handle the
+   imbalance for the linear models and the forest. The decision threshold is also set there, as the one
+   with the highest spam recall while ham false positives stay within 0.5%. If models are within
+   0.5 points of recall, the simpler one wins.
+6. **Test.** The test part is scored with the chosen model and threshold, and affects neither.
 
-TF-IDF is not better everywhere: BOW wins with untuned Naive Bayes, and the two tie on accuracy with Linear SVM.
+## Results
 
-## Limitations
-Dataset is old (2011) and from a UK/Singapore context; spam class is small; near-duplicates (not exact) may remain across
-the split, which can flatter scores; hyper-parameter search and threshold share the same CV folds (mild optimism).
-Legitimate transactional messages (e.g. bank one-time codes) can be flagged — try the example button in the app.
-Over-long messages (> 1,000 chars) are rejected with `ValueError`.
+Selected: logistic regression (`C=30`), threshold 0.356.
 
-## Attribution
-See `NOTICE.md`.
+| Test set, 1,032 messages | Accuracy | Precision | Recall | F1 | Ham flagged | Spam missed |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Selected model** | 0.993 | 1.000 | 0.945 | 0.972 | 0 of 904 | 7 of 128 |
+| Naive Bayes baseline, threshold from cross-validation | 0.978 | 0.973 | 0.844 | 0.904 | 3 of 904 | 20 of 128 |
+| Naive Bayes baseline, threshold 0.5 | 0.961 | 1.000 | 0.688 | 0.815 | 0 of 904 | 40 of 128 |
+| Always answer ham | 0.876 | – | 0 | – | 0 of 904 | 128 of 128 |
+
+With 128 spam messages the test recall is uncertain: its 95% interval is 0.891 to 0.973. Zero flagged ham
+is partly luck, since cross-validation gave 0.47%.
+
+| Cross-validation on training data | Precision | Recall | F1 | PR-AUC | Ham flagged |
+| --- | --- | --- | --- | --- | --- |
+| **Logistic regression** | 0.967 | 0.953 | 0.960 | 0.986 | 0.47% |
+| Linear SVM | 0.965 | 0.951 | 0.958 | 0.986 | 0.50% |
+| Multinomial Naive Bayes | 0.972 | 0.932 | 0.951 | 0.978 | 0.39% |
+| Complement Naive Bayes | 0.972 | 0.932 | 0.951 | 0.978 | 0.39% |
+| Random forest | 0.963 | 0.913 | 0.937 | 0.974 | 0.50% |
+
+Removing stop words, stemming, dropping letter groups and adding message statistics did not improve recall.
+
+### Change from the first version
+
+The first version reported test recall 0.977 and F1 0.973 with a linear SVM. Its split was random, and 60 of
+its 128 test spam messages had a near-copy (similarity 0.8 or more) in the training data. The current numbers
+come from a different test set without that overlap, so they are a fairer estimate and not a like-for-like drop.
+
+### What it misses
+
+The seven missed spam messages mostly lack the usual signs. Some read like chat ("Hello darling how are you
+today?..."), one is a joke headline and one is a cut-off account notice.
+
+### Bag of Words and TF-IDF
+
+Words and word pairs only, default model settings, threshold 0.5, same test set:
+
+| Features | Model | Accuracy | Precision | Recall | F1 |
+| --- | --- | --- | --- | --- | --- |
+| Bag of Words | Naive Bayes | 0.990 | 0.976 | 0.945 | 0.960 |
+| Bag of Words | Linear SVM | 0.986 | 0.983 | 0.898 | 0.939 |
+| TF-IDF | Naive Bayes | 0.935 | 1.000 | 0.477 | 0.646 |
+| TF-IDF | Linear SVM | 0.990 | 0.954 | 0.969 | 0.961 |
+
+TF-IDF is not better everywhere. With Naive Bayes at threshold 0.5 it reaches 93.5% accuracy while missing
+more than half of the spam. This table is for comparison and does not influence the selected model.
+
+## Limits
+
+- The messages are from 2011 or earlier, mostly from the UK and Singapore. Newer scams and other languages
+  are not covered.
+- Real messages with a phone number and an instruction, such as bank codes, can be marked as spam. The app
+  has an example.
+- The spam score is not a calibrated probability.
+- Model settings and the threshold are chosen on the same folds, so the cross-validation figures are
+  slightly optimistic.
+- Messages over 1,000 characters are refused.
+
+## Structure
+
+```text
+config.yaml               settings: split, features, grids, limits
+src/spamdetect/
+  data.py                 download, parse, remove copies, group, split
+  preprocessing.py        text cleaning
+  features.py             binary, count and TF-IDF features
+  models.py               the five models and their grids
+  train.py                selection, threshold, final test, saved files
+  evaluate.py             metrics, threshold rule, plots, error table
+  compare.py              Bag of Words against TF-IDF
+  predict.py              saved-model loading, command line, explanation
+app/streamlit_app.py      web page over predict.py
+notebooks/01_eda.ipynb    first look at the data
+tests/                    run on made-up messages, without the dataset
+```
+
+## Credits
+
+Written by Mostafa Mohamed Rashwan. Some commits were made with Claude, as the Git history shows.
+The dataset and the projects that inspired the design are credited in [NOTICE.md](NOTICE.md).
+The code is under the [MIT licence](LICENSE).
