@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -15,12 +16,23 @@ _PHONE = re.compile(r"\+?\d{5,}|\+?\d{2,5}[\s-]\d{3,}(?:[\s-]\d{2,})*")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _SPACE = re.compile(r"\s+")
 
+# The corpus authors masked private details in ham messages as <#>, <TIME>, <URL>... Real messages
+# never contain these marks, so left alone they would be a free (and useless) clue for "ham".
+_MASKS = (
+    (re.compile(r"<(?:#|decimal|time)>"), " numbertoken "),
+    (re.compile(r"<url>"), " urltoken "),
+    (re.compile(r"<email>"), " emailtoken "),
+)
+
 PLACEHOLDERS = ("urltoken", "emailtoken", "phonetoken", "currencytoken", "numbertoken")
 
 
 def preprocess(text: str) -> str:
-    """Normalise ``text``: NFKC, lowercase, replace URLs/emails/phones/currency/numbers by tokens."""
-    text = unicodedata.normalize("NFKC", text).lower()
+    """Decode HTML entities, apply NFKC and lowercase, then replace URLs, emails, phones, currency
+    and numbers (real or masked by the corpus authors) by tokens."""
+    text = unicodedata.normalize("NFKC", html.unescape(text)).lower()
+    for mask, token in _MASKS:
+        text = mask.sub(token, text)
     text = _EMAIL.sub(" emailtoken ", text)
     text = _URL.sub(" urltoken ", text)
     text = _CURRENCY.sub(" currencytoken ", text)
