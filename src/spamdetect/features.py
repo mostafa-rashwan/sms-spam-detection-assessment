@@ -65,9 +65,6 @@ def build_count(cfg: dict[str, Any], min_df: int = 1) -> CountVectorizer:
         preprocessor=Preprocessor(**cfg["preprocess"]), token_pattern=TOKEN_PATTERN)
 
 
-build_bow = build_count  # earlier name, still used by ``compare``
-
-
 def build_tfidf(cfg: dict[str, Any], min_df: int = 1) -> TfidfVectorizer:
     """TF-IDF on words: the same columns as ``build_count``, each cell is a weight.
 
@@ -77,9 +74,6 @@ def build_tfidf(cfg: dict[str, Any], min_df: int = 1) -> TfidfVectorizer:
     return TfidfVectorizer(
         ngram_range=tuple(cfg["features"]["word_ngram"]), sublinear_tf=True, min_df=min_df,
         preprocessor=Preprocessor(**cfg["preprocess"]), token_pattern=TOKEN_PATTERN)
-
-
-build_word_tfidf = build_tfidf  # earlier name, still used by ``compare``
 
 
 WORD_BUILDERS = {"binary": build_binary, "count": build_count, "tfidf": build_tfidf}

@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 app = ["streamlit>=1.30"]
-dev = ["pytest>=8", "pytest-cov", "ruff", "matplotlib", "seaborn", "jupyter", "nbformat"]
+dev = ["pytest>=8", "pytest-cov", "ruff", "matplotlib", "seaborn", "jupyter", "nbformat", "nltk"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
